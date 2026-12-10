@@ -1,5 +1,5 @@
 #!/bin/sh
-# 빌드 -> build/ClaudeUsage.app, build/ClaudeUsage.dmg
+# Build -> build/ClaudeUsage.app, build/ClaudeUsage.dmg
 set -e
 cd "$(dirname "$0")"
 rm -rf build && mkdir -p build/ClaudeUsage.app/Contents/MacOS
