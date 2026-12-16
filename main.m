@@ -29,11 +29,12 @@ static NSString *L(NSString *ko, NSString *en) {
 @property BOOL loading;
 @end
 
-// Fixed colour per limit, fully saturated and bright: S yellow, A green, F sky blue
+// Fixed colour per limit, fully saturated: S yellow, A green, F blue.
+// Green is kept much darker than yellow so the two stay apart with red-green colour vision deficiency.
 static NSColor *rowColor(NSInteger i) {
   switch (i) {
-    case 1:  return [NSColor colorWithSRGBRed:0.00 green:1.00 blue:0.25 alpha:1.0];   // All models: green
-    case 2:  return [NSColor colorWithSRGBRed:0.00 green:0.80 blue:1.00 alpha:1.0];   // Fable: sky blue
+    case 1:  return [NSColor colorWithSRGBRed:0.00 green:0.70 blue:0.15 alpha:1.0];   // All models: green, half the brightness of yellow
+    case 2:  return [NSColor colorWithSRGBRed:0.00 green:0.35 blue:1.00 alpha:1.0];   // Fable: deep blue
     default: return [NSColor colorWithSRGBRed:1.00 green:0.85 blue:0.00 alpha:1.0];   // Session: yellow
   }
 }
