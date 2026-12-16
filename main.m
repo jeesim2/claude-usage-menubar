@@ -32,12 +32,12 @@ static NSString *L(NSString *ko, NSString *en) {
 @property NSInteger strikes;      // consecutive 429s, for exponential backoff
 @end
 
-// Fixed colour per limit: S yellow, A white, F lavender.
+// Fixed colour per limit: S yellow, A white, F light blue.
 // Yellow vs white differs in saturation, so the pair stays apart with red-green colour vision deficiency.
 static NSColor *rowColor(NSInteger i) {
   switch (i) {
     case 1:  return [NSColor colorWithSRGBRed:1.00 green:1.00 blue:1.00 alpha:1.0];   // All models: white
-    case 2:  return [NSColor colorWithSRGBRed:175/255.0 green:150/255.0 blue:1.00 alpha:1.0];   // Fable: lavender
+    case 2:  return [NSColor colorWithSRGBRed:89/255.0 green:213/255.0 blue:1.00 alpha:1.0];   // Fable: light blue
     default: return [NSColor colorWithSRGBRed:1.00 green:235/255.0 blue:0.00 alpha:1.0];   // Session: yellow
   }
 }
