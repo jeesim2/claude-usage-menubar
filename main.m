@@ -1,7 +1,7 @@
 // ClaudeUsage - menu bar app showing Claude plan usage limits (session / all models / Fable) as three stacked bars
 #import <Cocoa/Cocoa.h>
 
-static const NSTimeInterval kRefreshSec = 300;
+static const NSTimeInterval kRefreshSec = 60;
 
 // UI text: Korean when the preferred language is Korean, English otherwise
 static NSString *L(NSString *ko, NSString *en) {
@@ -12,6 +12,7 @@ static NSString *L(NSString *ko, NSString *en) {
 
 @interface Row : NSObject
 @property NSString *label;
+@property NSString *tag;   // S / A / F prefix shown before the percentage
 @property BOOL has;
 @property double pct;
 @property NSDate *reset;
@@ -26,13 +27,12 @@ static NSString *L(NSString *ko, NSString *en) {
 @property NSString *error;
 @property NSDate *lastOK;
 @property BOOL loading;
-@property NSInteger selected;
 @end
 
 // Highlight colour: saturated yellow
 static NSColor *kAccent(void) { return [NSColor colorWithSRGBRed:1.0 green:0.80 blue:0.0 alpha:1.0]; }
 
-static Row *mkRow(NSString *label) { Row *r = [Row new]; r.label = label; return r; }
+static Row *mkRow(NSString *label, NSString *tag) { Row *r = [Row new]; r.label = label; r.tag = tag; return r; }
 
 static NSDate *parseDate(id v) {
   if (![v isKindOfClass:NSString.class]) return nil;
@@ -78,8 +78,7 @@ static NSString *readToken(void) {
 @implementation App
 
 - (void)applicationDidFinishLaunching:(NSNotification *)n {
-  self.rows = @[mkRow(L(@"세션", @"Session")), mkRow(L(@"모든 모델", @"All models")), mkRow(@"Fable")];
-  self.selected = MAX(0, MIN(2, [NSUserDefaults.standardUserDefaults integerForKey:@"selectedRow"]));
+  self.rows = @[mkRow(L(@"세션", @"Session"), @"S"), mkRow(L(@"모든 모델", @"All models"), @"A"), mkRow(@"Fable", @"F")];
   self.item = [NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
   self.menu = [NSMenu new];
   self.item.menu = self.menu;
@@ -121,7 +120,7 @@ static NSString *readToken(void) {
 - (void)finish:(NSDictionary *)json error:(NSString *)error {
   NSArray<Row *> *rows = nil;
   if (json) {
-    Row *ses = mkRow(L(@"세션", @"Session")), *all = mkRow(L(@"모든 모델", @"All models")), *fab = mkRow(@"Fable");
+    Row *ses = mkRow(L(@"세션", @"Session"), @"S"), *all = mkRow(L(@"모든 모델", @"All models"), @"A"), *fab = mkRow(@"Fable", @"F");
     id limits = json[@"limits"];
     if ([limits isKindOfClass:NSArray.class]) {
       for (id l in limits) {
@@ -151,16 +150,26 @@ static NSString *readToken(void) {
   });
 }
 
+// Row with the highest usage (first one wins on a tie; Session when there is no data)
+- (NSInteger)hotIndex {
+  NSInteger best = 0; double max = -1;
+  for (NSInteger i = 0; i < (NSInteger)self.rows.count; i++) {
+    Row *r = self.rows[i];
+    if (r.has && r.pct > max) { max = r.pct; best = i; }
+  }
+  return best;
+}
+
 - (NSImage *)barImage {
   NSArray<Row *> *rows = self.rows;
-  NSInteger sel = self.selected;
+  NSInteger sel = [self hotIndex];
   CGFloat W = 46, H = 18, gap = 2, x0 = 1, bw = W - 2;
   return [NSImage imageWithSize:NSMakeSize(W, H) flipped:NO drawingHandler:^BOOL(NSRect rect) {
-    CGFloat total = 4 + 4 + 5 + 2 * gap;
+    CGFloat bh = 4;              // all three bars share the same thickness
+    CGFloat total = 3 * bh + 2 * gap;
     CGFloat y = H - (H - total) / 2;
     for (int i = 0; i < 3; i++) {
-      BOOL on = (i == sel);
-      CGFloat bh = on ? 5 : 4;   // selected bar: colour + thickness
+      BOOL on = (i == sel);        // highest-usage bar: colour only
       y -= bh;
       [[NSColor.labelColor colorWithAlphaComponent:0.22] set];
       [[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(x0, y, bw, bh) xRadius:1.5 yRadius:1.5] fill];
@@ -180,14 +189,14 @@ static NSString *readToken(void) {
   int n = 20, f = r.has ? (int)MAX(0, MIN(n, lround(r.pct / 100 * n))) : 0;
   NSMutableString *bar = [NSMutableString string];
   for (int i = 0; i < n; i++) [bar appendString:(i < f ? @"█" : @"░")];
-  if (!r.has) return [NSString stringWithFormat:@"%@    –  %@ · %@", bar, r.label, L(@"데이터 없음", @"no data")];
+  if (!r.has) return [NSString stringWithFormat:@"%@ %@    –  %@ · %@", bar, r.tag, r.label, L(@"데이터 없음", @"no data")];
   NSString *reset = @"";
   if (r.reset) {
     NSDateFormatter *df = [NSDateFormatter new];
     df.dateFormat = [NSCalendar.currentCalendar isDateInToday:r.reset] ? @"HH:mm" : @"M/d HH:mm";
     reset = [NSString stringWithFormat:@" · %@ %@", L(@"리셋", @"resets"), [df stringFromDate:r.reset]];
   }
-  return [NSString stringWithFormat:@"%@ %3ld%%  %@%@%@", bar, lround(r.pct), r.label, reset, r.pct >= 90 ? @"  (!)" : @""];
+  return [NSString stringWithFormat:@"%@ %@ %3ld%%  %@%@%@", bar, r.tag, lround(r.pct), r.label, reset, r.pct >= 90 ? @"  (!)" : @""];
 }
 
 - (NSMenuItem *)addItem:(NSString *)title action:(SEL)action mono:(BOOL)mono {
@@ -203,29 +212,29 @@ static NSString *readToken(void) {
   NSStatusBarButton *b = self.item.button;
   b.image = [self barImage];
   b.imagePosition = NSImageLeft;
-  Row *s = self.rows[self.selected];
+  NSInteger sel = [self hotIndex];
+  Row *s = self.rows[sel];
   BOOL hot = NO;
   for (Row *r in self.rows) if (r.has && r.pct >= 90) hot = YES;
-  NSString *t = s.has ? [NSString stringWithFormat:@" %ld%%", lround(s.pct)] : (self.error ? @" ⚠︎" : @" –");
+  NSString *t = s.has ? [NSString stringWithFormat:@" %@ %ld%%", s.tag, lround(s.pct)] : (self.error ? @" ⚠︎" : @" –");
   if (self.error && s.has) t = [t stringByAppendingString:@" ⚠︎"];
   if (hot) t = [t stringByAppendingString:@"!"];
   b.attributedTitle = [[NSAttributedString alloc] initWithString:t attributes:@{
     NSFontAttributeName: [NSFont monospacedDigitSystemFontOfSize:13 weight:NSFontWeightBold],
     NSForegroundColorAttributeName: kAccent()}];
   NSMutableArray *tips = [NSMutableArray array];
-  for (Row *r in self.rows) [tips addObject:[NSString stringWithFormat:@"%@ %@", r.label, r.has ? [NSString stringWithFormat:@"%ld%%", lround(r.pct)] : @"–"]];
+  for (Row *r in self.rows) [tips addObject:[NSString stringWithFormat:@"%@ %@ %@", r.tag, r.label, r.has ? [NSString stringWithFormat:@"%ld%%", lround(r.pct)] : @"–"]];
   b.toolTip = [tips componentsJoinedByString:@"  |  "];
 
   [self.menu removeAllItems];
   if (self.error) { [self addItem:[@"⚠︎ " stringByAppendingString:self.error] action:NULL mono:NO]; [self.menu addItem:NSMenuItem.separatorItem]; }
   for (NSInteger i = 0; i < 3; i++) {
-    NSMenuItem *it = [self addItem:[self rowText:self.rows[i]] action:@selector(selectRow:) mono:YES];
-    it.tag = i;
-    it.state = (i == self.selected) ? NSControlStateValueOn : NSControlStateValueOff;
+    NSMenuItem *it = [self addItem:[self rowText:self.rows[i]] action:NULL mono:YES];
+    it.state = (i == sel) ? NSControlStateValueOn : NSControlStateValueOff;
   }
   [self.menu addItem:NSMenuItem.separatorItem];
   NSString *last = L(@"마지막 갱신 –", @"Last updated –");
-  if (self.lastOK) { NSDateFormatter *df = [NSDateFormatter new]; df.dateFormat = @"HH:mm"; last = [NSString stringWithFormat:L(@"마지막 갱신 %@ (5분마다 자동)", @"Last updated %@ (auto every 5 min)"), [df stringFromDate:self.lastOK]]; }
+  if (self.lastOK) { NSDateFormatter *df = [NSDateFormatter new]; df.dateFormat = @"HH:mm"; last = [NSString stringWithFormat:L(@"마지막 갱신 %@ (1분마다 자동)", @"Last updated %@ (auto every 1 min)"), [df stringFromDate:self.lastOK]]; }
   [self addItem:last action:NULL mono:NO];
   [self addItem:L(@"지금 새로고침", @"Refresh now") action:@selector(refresh:) mono:NO];
   [self addItem:L(@"사용량 페이지 열기", @"Open usage page") action:@selector(openPage:) mono:NO];
@@ -234,11 +243,6 @@ static NSString *readToken(void) {
 }
 
 - (void)noop:(id)s {}
-- (void)selectRow:(NSMenuItem *)it {
-  self.selected = it.tag;
-  [NSUserDefaults.standardUserDefaults setInteger:it.tag forKey:@"selectedRow"];
-  [self render];
-}
 - (void)openPage:(id)s { [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:@"https://claude.ai/settings/usage"]]; }
 @end
 

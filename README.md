@@ -2,13 +2,14 @@
 
 A macOS menu bar app that shows your Claude plan usage limits as three stacked horizontal bars.
 
-<img src="docs/menubar.png" alt="ClaudeUsage menu bar item: three bars and a percentage" width="114">
+<img src="docs/menubar.png" alt="ClaudeUsage menu bar item: three bars and a percentage" width="104">
 
 <img src="docs/menu.png" alt="ClaudeUsage dropdown listing Session, All models and Fable usage" width="532">
 
-- Top to bottom: session (5-hour), all models (weekly), Fable (weekly)
-- Click a row in the dropdown to show that limit's percentage next to the bars. Its bar is highlighted in yellow and drawn slightly thicker
-- Refreshes every 5 minutes and shows when each limit resets
+- Top to bottom: session (5-hour), all models (weekly), Fable (weekly). All three bars have the same thickness
+- The limit with the highest usage is highlighted automatically: its bar turns yellow and its percentage is shown next to the bars
+- The percentage carries a prefix telling which limit it is: `S` Session, `A` All models, `F` Fable (e.g. `S 87%`)
+- Refreshes every minute and shows when each limit resets
 - UI is in Korean when the system language is Korean, English otherwise
 
 ## Install
