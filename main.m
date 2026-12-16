@@ -1,7 +1,7 @@
 // ClaudeUsage - menu bar app showing Claude plan usage limits (session / all models / Fable) as three stacked bars
 #import <Cocoa/Cocoa.h>
 
-static const NSTimeInterval kRefreshSec = 60;
+static const NSTimeInterval kRefreshSec = 120;
 
 // UI text: Korean when the preferred language is Korean, English otherwise
 static NSString *L(NSString *ko, NSString *en) {
@@ -237,7 +237,7 @@ static NSString *readToken(void) {
   }
   [self.menu addItem:NSMenuItem.separatorItem];
   NSString *last = L(@"마지막 갱신 –", @"Last updated –");
-  if (self.lastOK) { NSDateFormatter *df = [NSDateFormatter new]; df.dateFormat = @"HH:mm"; last = [NSString stringWithFormat:L(@"마지막 갱신 %@ (1분마다 자동)", @"Last updated %@ (auto every 1 min)"), [df stringFromDate:self.lastOK]]; }
+  if (self.lastOK) { NSDateFormatter *df = [NSDateFormatter new]; df.dateFormat = @"HH:mm"; last = [NSString stringWithFormat:L(@"마지막 갱신 %@ (2분마다 자동)", @"Last updated %@ (auto every 2 min)"), [df stringFromDate:self.lastOK]]; }
   [self addItem:last action:NULL mono:NO];
   [self addItem:L(@"지금 새로고침", @"Refresh now") action:@selector(refresh:) mono:NO];
   [self addItem:L(@"사용량 페이지 열기", @"Open usage page") action:@selector(openPage:) mono:NO];
