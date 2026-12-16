@@ -202,7 +202,7 @@ static NSString *readToken(void) {
     df.dateFormat = [NSCalendar.currentCalendar isDateInToday:r.reset] ? @"HH:mm" : @"M/d HH:mm";
     reset = [NSString stringWithFormat:@" · %@ %@", L(@"리셋", @"resets"), [df stringFromDate:r.reset]];
   }
-  return [NSString stringWithFormat:@"%@ %@ %3ld%%  %@%@%@", bar, r.tag, lround(r.pct), r.label, reset, r.pct >= 90 ? @"  (!)" : @""];
+  return [NSString stringWithFormat:@"%@ %@ %3ld%%  %@%@", bar, r.tag, lround(r.pct), r.label, reset];
 }
 
 - (NSMenuItem *)addItem:(NSString *)title action:(SEL)action mono:(BOOL)mono {
@@ -220,11 +220,8 @@ static NSString *readToken(void) {
   b.imagePosition = NSImageLeft;
   NSInteger sel = [self hotIndex];
   Row *s = self.rows[sel];
-  BOOL hot = NO;
-  for (Row *r in self.rows) if (r.has && r.pct >= 90) hot = YES;
-  NSString *t = s.has ? [NSString stringWithFormat:@" %@ %ld%%", s.tag, lround(s.pct)] : (self.error ? @" ⚠︎" : @" –");
+  NSString *t = s.has ? [NSString stringWithFormat:@" %@-%ld%%", s.tag, lround(s.pct)] : (self.error ? @" ⚠︎" : @" –");
   if (self.error && s.has) t = [t stringByAppendingString:@" ⚠︎"];
-  if (hot) t = [t stringByAppendingString:@"!"];
   b.attributedTitle = [[NSAttributedString alloc] initWithString:t attributes:@{
     NSFontAttributeName: [NSFont monospacedDigitSystemFontOfSize:13 weight:NSFontWeightBold],
     NSForegroundColorAttributeName: rowColor(sel)}];
