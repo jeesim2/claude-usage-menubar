@@ -29,8 +29,14 @@ static NSString *L(NSString *ko, NSString *en) {
 @property BOOL loading;
 @end
 
-// Highlight colour: saturated yellow
-static NSColor *kAccent(void) { return [NSColor colorWithSRGBRed:1.0 green:0.80 blue:0.0 alpha:1.0]; }
+// Fixed colour per limit, fully saturated and bright: S yellow, A green, F sky blue
+static NSColor *rowColor(NSInteger i) {
+  switch (i) {
+    case 1:  return [NSColor colorWithSRGBRed:0.00 green:1.00 blue:0.25 alpha:1.0];   // All models: green
+    case 2:  return [NSColor colorWithSRGBRed:0.00 green:0.80 blue:1.00 alpha:1.0];   // Fable: sky blue
+    default: return [NSColor colorWithSRGBRed:1.00 green:0.85 blue:0.00 alpha:1.0];   // Session: yellow
+  }
+}
 
 static Row *mkRow(NSString *label, NSString *tag) { Row *r = [Row new]; r.label = label; r.tag = tag; return r; }
 
@@ -162,21 +168,19 @@ static NSString *readToken(void) {
 
 - (NSImage *)barImage {
   NSArray<Row *> *rows = self.rows;
-  NSInteger sel = [self hotIndex];
   CGFloat W = 46, H = 18, gap = 2, x0 = 1, bw = W - 2;
   return [NSImage imageWithSize:NSMakeSize(W, H) flipped:NO drawingHandler:^BOOL(NSRect rect) {
     CGFloat bh = 4;              // all three bars share the same thickness
     CGFloat total = 3 * bh + 2 * gap;
     CGFloat y = H - (H - total) / 2;
     for (int i = 0; i < 3; i++) {
-      BOOL on = (i == sel);        // highest-usage bar: colour only
       y -= bh;
       [[NSColor.labelColor colorWithAlphaComponent:0.22] set];
       [[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(x0, y, bw, bh) xRadius:1.5 yRadius:1.5] fill];
       Row *r = rows[i];
       if (r.has && r.pct > 0) {
         CGFloat w = MAX(2, bw * MIN(100, r.pct) / 100);
-        [(on ? kAccent() : [NSColor.labelColor colorWithAlphaComponent:0.40]) set];
+        [rowColor(i) set];
         [[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(x0, y, w, bh) xRadius:1.5 yRadius:1.5] fill];
       }
       y -= gap;
@@ -221,7 +225,7 @@ static NSString *readToken(void) {
   if (hot) t = [t stringByAppendingString:@"!"];
   b.attributedTitle = [[NSAttributedString alloc] initWithString:t attributes:@{
     NSFontAttributeName: [NSFont monospacedDigitSystemFontOfSize:13 weight:NSFontWeightBold],
-    NSForegroundColorAttributeName: kAccent()}];
+    NSForegroundColorAttributeName: rowColor(sel)}];
   NSMutableArray *tips = [NSMutableArray array];
   for (Row *r in self.rows) [tips addObject:[NSString stringWithFormat:@"%@ %@ %@", r.tag, r.label, r.has ? [NSString stringWithFormat:@"%ld%%", lround(r.pct)] : @"–"]];
   b.toolTip = [tips componentsJoinedByString:@"  |  "];
