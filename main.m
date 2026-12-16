@@ -34,7 +34,7 @@ static NSString *L(NSString *ko, NSString *en) {
 static NSColor *rowColor(NSInteger i) {
   switch (i) {
     case 1:  return [NSColor colorWithSRGBRed:1.00 green:1.00 blue:1.00 alpha:1.0];   // All models: white
-    case 2:  return [NSColor colorWithSRGBRed:40/255.0 green:150/255.0 blue:1.00 alpha:1.0];   // Fable: blue
+    case 2:  return [NSColor colorWithSRGBRed:0.00 green:200/255.0 blue:1.00 alpha:1.0];   // Fable: cyan-blue
     default: return [NSColor colorWithSRGBRed:1.00 green:235/255.0 blue:0.00 alpha:1.0];   // Session: yellow
   }
 }
