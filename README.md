@@ -10,6 +10,7 @@ A macOS menu bar app that shows your Claude plan usage limits as three stacked h
 - Each bar has its own fixed colour: Session yellow, All models white, Fable lavender. The colours were chosen to stay distinguishable with red-green colour vision deficiency
 - The percentage of the limit with the highest usage is shown next to the bars, in that limit's colour, with a prefix telling which limit it is: `S` Session, `A` All models, `F` Fable (e.g. `S-87%`)
 - Refreshes every 2 minutes and shows when each limit resets
+- If the usage endpoint answers HTTP 429 (rate limited), the app waits as long as the server asks and backs off (2, 4, 8 … up to 30 minutes), even across restarts. The last result stays on screen meanwhile
 - UI is in Korean when the system language is Korean, English otherwise
 
 ## Install

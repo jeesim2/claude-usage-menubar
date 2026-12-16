@@ -2,6 +2,7 @@
 #import <Cocoa/Cocoa.h>
 
 static const NSTimeInterval kRefreshSec = 120;
+static const NSTimeInterval kMaxBackoffSec = 1800;   // longest wait after repeated HTTP 429
 
 // UI text: Korean when the preferred language is Korean, English otherwise
 static NSString *L(NSString *ko, NSString *en) {
@@ -27,6 +28,8 @@ static NSString *L(NSString *ko, NSString *en) {
 @property NSString *error;
 @property NSDate *lastOK;
 @property BOOL loading;
+@property NSDate *blockedUntil;   // after HTTP 429: no request before this time (kept across restarts)
+@property NSInteger strikes;      // consecutive 429s, for exponential backoff
 @end
 
 // Fixed colour per limit: S yellow, A white, F lavender.
@@ -91,6 +94,13 @@ static NSString *readToken(void) {
   self.menu = [NSMenu new];
   self.item.menu = self.menu;
   self.error = L(@"불러오는 중…", @"Loading…");
+  // Show the last successful result right away, so a restart needs no request to have data
+  NSUserDefaults *ud = NSUserDefaults.standardUserDefaults;
+  id cached = [ud dataForKey:@"lastJSON"] ? [NSJSONSerialization JSONObjectWithData:[ud dataForKey:@"lastJSON"] options:0 error:nil] : nil;
+  if ([cached isKindOfClass:NSDictionary.class]) { self.rows = [self rowsFrom:cached]; self.lastOK = [ud objectForKey:@"lastOK"]; self.error = nil; }
+  self.blockedUntil = [ud objectForKey:@"blockedUntil"];
+  self.strikes = [ud integerForKey:@"strikes"];
+  if ([self isBlocked]) self.error = [self blockedMessage];
   [self render];
   [self refresh:nil];
   NSTimer *t = [NSTimer timerWithTimeInterval:kRefreshSec target:self selector:@selector(refresh:) userInfo:nil repeats:YES];
@@ -99,8 +109,29 @@ static NSString *readToken(void) {
                                                          name:NSWorkspaceDidWakeNotification object:nil];
 }
 
+- (BOOL)isBlocked { return self.blockedUntil && self.blockedUntil.timeIntervalSinceNow > 0; }
+
+- (NSString *)blockedMessage {
+  NSDateFormatter *df = [NSDateFormatter new]; df.dateFormat = @"HH:mm";
+  return [NSString stringWithFormat:L(@"요청 제한 (HTTP 429) - %@ 이후 재시도", @"Rate limited (HTTP 429) - retrying after %@"), [df stringFromDate:self.blockedUntil]];
+}
+
+// Retry-After is either seconds or an HTTP date
+static NSTimeInterval retryAfter(NSHTTPURLResponse *resp) {
+  NSString *v = [resp valueForHTTPHeaderField:@"Retry-After"];
+  if (v.length == 0) return 0;
+  NSScanner *sc = [NSScanner scannerWithString:v]; double secs;
+  if ([sc scanDouble:&secs] && sc.isAtEnd) return MAX(0, secs);
+  NSDateFormatter *df = [NSDateFormatter new];
+  df.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
+  df.dateFormat = @"EEE, dd MMM yyyy HH:mm:ss zzz";
+  NSDate *d = [df dateFromString:v];
+  return d ? MAX(0, d.timeIntervalSinceNow) : 0;
+}
+
 - (void)refresh:(id)sender {
   if (self.loading) return;
+  if ([self isBlocked]) { self.error = [self blockedMessage]; [self render]; return; }   // also covers "Refresh now"
   self.loading = YES;
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
     NSString *token = readToken();
@@ -116,6 +147,7 @@ static NSString *readToken(void) {
       if (err) { [self finish:nil error:[L(@"네트워크 오류: ", @"Network error: ") stringByAppendingString:err.localizedDescription]]; return; }
       NSInteger code = [(NSHTTPURLResponse *)resp statusCode];
       id json = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+      if (code == 429) { [self rateLimited:retryAfter((NSHTTPURLResponse *)resp)]; return; }
       if (code == 401) { [self finish:nil error:L(@"로그인 만료 (HTTP 401) - Claude Code를 한 번 실행하면 갱신됨", @"Login expired (HTTP 401) - run Claude Code once to renew it")]; return; }
       if (code != 200 || ![json isKindOfClass:NSDictionary.class]) {
         [self finish:nil error:[NSString stringWithFormat:L(@"조회 실패 (HTTP %ld)", @"Request failed (HTTP %ld)"), (long)code]]; return;
@@ -125,9 +157,21 @@ static NSString *readToken(void) {
   });
 }
 
-- (void)finish:(NSDictionary *)json error:(NSString *)error {
-  NSArray<Row *> *rows = nil;
-  if (json) {
+// Wait at least as long as the server asks, and back off exponentially on repeated 429s
+- (void)rateLimited:(NSTimeInterval)serverWait {
+  dispatch_async(dispatch_get_main_queue(), ^{
+    self.loading = NO;
+    NSTimeInterval backoff = MIN(kMaxBackoffSec, kRefreshSec * pow(2, self.strikes));
+    self.strikes += 1;
+    self.blockedUntil = [NSDate dateWithTimeIntervalSinceNow:MAX(serverWait, backoff)];
+    [NSUserDefaults.standardUserDefaults setObject:self.blockedUntil forKey:@"blockedUntil"];
+    [NSUserDefaults.standardUserDefaults setInteger:self.strikes forKey:@"strikes"];
+    self.error = [self blockedMessage];
+    [self render];
+  });
+}
+
+- (NSArray<Row *> *)rowsFrom:(NSDictionary *)json {
     Row *ses = mkRow(L(@"세션", @"Session"), @"S"), *all = mkRow(L(@"모든 모델", @"All models"), @"A"), *fab = mkRow(@"Fable", @"F");
     id limits = json[@"limits"];
     if ([limits isKindOfClass:NSArray.class]) {
@@ -148,12 +192,23 @@ static NSString *readToken(void) {
     id fh = json[@"five_hour"], sd = json[@"seven_day"];
     if (!ses.has && [fh isKindOfClass:NSDictionary.class]) fill(ses, fh[@"utilization"], fh[@"resets_at"]);
     if (!all.has && [sd isKindOfClass:NSDictionary.class]) fill(all, sd[@"utilization"], sd[@"resets_at"]);
-    rows = @[ses, all, fab];
-  }
+    return @[ses, all, fab];
+}
+
+- (void)finish:(NSDictionary *)json error:(NSString *)error {
+  NSArray<Row *> *rows = json ? [self rowsFrom:json] : nil;
   dispatch_async(dispatch_get_main_queue(), ^{
     self.loading = NO;
     self.error = error;
-    if (rows) { self.rows = rows; self.lastOK = [NSDate date]; }
+    if (rows) {
+      self.rows = rows; self.lastOK = [NSDate date];
+      NSUserDefaults *ud = NSUserDefaults.standardUserDefaults;
+      NSData *d = [NSJSONSerialization dataWithJSONObject:json options:0 error:nil];
+      if (d) [ud setObject:d forKey:@"lastJSON"];
+      [ud setObject:self.lastOK forKey:@"lastOK"];
+      self.strikes = 0; self.blockedUntil = nil;
+      [ud removeObjectForKey:@"blockedUntil"]; [ud removeObjectForKey:@"strikes"];
+    }
     [self render];
   });
 }
